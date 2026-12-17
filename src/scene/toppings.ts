@@ -18,32 +18,25 @@ interface PieceStyle {
   readonly surfaceOffset?: number;
 }
 
-// Simple stand-in shapes, all lying flat. A topping missing from this list
-// still works: it gets the fallback style, so adding a topping stays a catalog-only change.
-const styles: Record<string, PieceStyle> = {
-  pepperoni: {
-    count: 10,
-    minDistance: 0.32,
-    geometry: () => flat(new THREE.CircleGeometry(0.16, 24)),
+// Each transparent cutout represents one piece viewed from above.
+function cutout(count: number, minDistance: number, size: number): PieceStyle {
+  return {
+    count,
+    minDistance,
+    geometry: () => flat(new THREE.PlaneGeometry(size, size)),
     surfaceOffset: 0.005,
-  },
-  ham: { count: 10, minDistance: 0.3, geometry: () => new THREE.BoxGeometry(0.24, 0.025, 0.18) },
-  mushrooms: {
-    count: 10,
-    minDistance: 0.28,
-    // Half a disc looks like a sliced mushroom from above.
-    geometry: () => new THREE.CylinderGeometry(0.14, 0.14, 0.03, 16, 1, false, 0, Math.PI),
-  },
-  olives: { count: 14, minDistance: 0.2, geometry: () => flat(new THREE.TorusGeometry(0.06, 0.025, 8, 16)) },
-  peppers: { count: 12, minDistance: 0.22, geometry: () => new THREE.BoxGeometry(0.32, 0.03, 0.06) },
-  'red-onion': { count: 10, minDistance: 0.26, geometry: () => flat(new THREE.TorusGeometry(0.11, 0.015, 6, 24)) },
-  // A cylinder with 3 sides is a triangle: a pineapple chunk.
-  pineapple: { count: 10, minDistance: 0.24, geometry: () => new THREE.CylinderGeometry(0.11, 0.11, 0.05, 3) },
-  rocket: {
-    count: 12,
-    minDistance: 0.22,
-    geometry: () => new THREE.SphereGeometry(0.1, 12, 8).scale(1.7, 0.2, 0.6),
-  },
+  };
+}
+
+const styles: Record<string, PieceStyle> = {
+  pepperoni: cutout(10, 0.32, 0.32),
+  ham: cutout(10, 0.3, 0.27),
+  mushrooms: cutout(10, 0.28, 0.31),
+  olives: cutout(14, 0.2, 0.18),
+  peppers: cutout(9, 0.3, 0.34),
+  'red-onion': cutout(10, 0.26, 0.29),
+  pineapple: cutout(10, 0.24, 0.24),
+  rocket: cutout(12, 0.22, 0.36),
 };
 
 const fallbackStyle: PieceStyle = {
@@ -145,7 +138,7 @@ function buildMesh(id: string): THREE.InstancedMesh {
     ? new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: texture,
-      transparent: true,
+      alphaTest: 0.4,
       roughness: 0.6,
     })
     : new THREE.MeshStandardMaterial({ color, roughness: 0.6 });

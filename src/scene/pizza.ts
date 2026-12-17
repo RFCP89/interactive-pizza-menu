@@ -33,8 +33,13 @@ export function createPizza(): PizzaView {
   crust.rotation.x = -Math.PI / 2;
   crust.position.y = 0.1;
 
+  // Match the disc coordinates used by the extruded sauce and cheese.
+  projectDoughUVs(base.geometry, false);
+  projectDoughUVs(crust.geometry, true);
+
   const sauceMaterial = new THREE.MeshStandardMaterial({ roughness: 0.6 });
-  const sauce = new THREE.Mesh(wavyDisc(PIZZA_RADIUS - 0.2, 0.025, 9, 0.03), sauceMaterial);
+  const sauceSide = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+  const sauce = new THREE.Mesh(wavyDisc(PIZZA_RADIUS - 0.2, 0.025, 9, 0.03), [sauceMaterial, sauceSide]);
   sauce.position.y = 0.1;
 
   const cheeseSideMaterial = new THREE.MeshStandardMaterial({ roughness: 0.7 });
@@ -46,39 +51,49 @@ export function createPizza(): PizzaView {
   cheese.position.y = 0.125;
 
   group.add(plate, base, crust, sauce, cheese);
+  let doughTexturePath: string | undefined;
+  let sauceTexturePath: string | undefined;
   let cheeseTexturePath: string | undefined;
 
   return {
     group,
     update(order) {
-      applyLook(doughMaterial, findItem(catalog.doughs, order.doughId));
-      applyLook(sauceMaterial, findItem(catalog.sauces, order.sauceId));
-      cheeseTexturePath = applyCheeseLook(
-        cheeseSideMaterial,
+      doughTexturePath = applyLayerLook(
+        doughMaterial, findItem(catalog.doughs, order.doughId), doughTexturePath, PIZZA_RADIUS * 1.09,
+      );
+      sauceTexturePath = applyLayerLook(
+        sauceMaterial, findItem(catalog.sauces, order.sauceId), sauceTexturePath, PIZZA_RADIUS - 0.17, sauceSide,
+      );
+      cheeseTexturePath = applyLayerLook(
         cheeseMaterial,
         findItem(catalog.cheeses, order.cheeseId),
         cheeseTexturePath,
+        CHEESE_RADIUS + CHEESE_WAVE_SIZE,
+        cheeseSideMaterial,
       );
     },
   };
 }
 
-/** Applies a catalog colour to a material without a texture. */
-function applyLook(material: THREE.MeshStandardMaterial, item: CatalogItem | undefined): void {
-  if (item) {
-    material.color.set(item.color);
+function projectDoughUVs(geometry: THREE.BufferGeometry, isRing: boolean): void {
+  const position = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv');
+  for (let i = 0; i < position.count; i++) {
+    // The ring is rotated into the horizontal plane after projection.
+    uv.setXY(i, position.getX(i), isRing ? position.getY(i) : -position.getZ(i));
   }
 }
 
-function applyCheeseLook(
-  sideMaterial: THREE.MeshStandardMaterial,
+function applyLayerLook(
   topMaterial: THREE.MeshStandardMaterial,
   item: CatalogItem | undefined,
   currentTexturePath: string | undefined,
+  extent: number,
+  sideMaterial?: THREE.MeshStandardMaterial,
 ): string | undefined {
   if (!item) return currentTexturePath;
 
-  sideMaterial.color.set(item.color);
+  sideMaterial?.color.set(item.color);
   if (item.texture) {
     if (item.texture !== currentTexturePath) {
       topMaterial.map?.dispose();
@@ -86,17 +101,16 @@ function applyCheeseLook(
         assetUrl(item.texture),
         undefined,
         undefined,
-        (error) => console.error(`Failed to load cheese texture "${item.texture}".`, error),
+        (error) => console.error(`Failed to load pizza texture "${item.texture}".`, error),
       );
       texture.colorSpace = THREE.SRGBColorSpace;
-      const extent = CHEESE_RADIUS + CHEESE_WAVE_SIZE;
       texture.repeat.set(1 / (2 * extent), 1 / (2 * extent));
       texture.offset.set(0.5, 0.5);
       topMaterial.map = texture;
       topMaterial.needsUpdate = true;
     }
     topMaterial.color.set('#ffffff');
-    topMaterial.transparent = true;
+    topMaterial.alphaTest = sideMaterial ? 0.4 : 0;
     return item.texture;
   }
 
@@ -106,7 +120,7 @@ function applyCheeseLook(
     topMaterial.needsUpdate = true;
   }
   topMaterial.color.set(item.color);
-  topMaterial.transparent = false;
+  topMaterial.alphaTest = 0;
   return undefined;
 }
 
