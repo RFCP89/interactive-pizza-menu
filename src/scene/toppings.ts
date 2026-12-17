@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from '../data/asset-url';
 import { catalog, findItem } from '../data/catalog';
 import type { Order } from '../state/order';
 import { createAnimator, dropAnimation } from './animations';
@@ -14,12 +15,18 @@ interface PieceStyle {
   readonly count: number;
   readonly minDistance: number;
   readonly geometry: () => THREE.BufferGeometry;
+  readonly surfaceOffset?: number;
 }
 
 // Simple stand-in shapes, all lying flat. A topping missing from this list
 // still works: it gets the fallback style, so adding a topping stays a catalog-only change.
 const styles: Record<string, PieceStyle> = {
-  pepperoni: { count: 10, minDistance: 0.32, geometry: () => new THREE.CylinderGeometry(0.16, 0.16, 0.03, 24) },
+  pepperoni: {
+    count: 10,
+    minDistance: 0.32,
+    geometry: () => flat(new THREE.CircleGeometry(0.16, 24)),
+    surfaceOffset: 0.005,
+  },
   ham: { count: 10, minDistance: 0.3, geometry: () => new THREE.BoxGeometry(0.24, 0.025, 0.18) },
   mushrooms: {
     count: 10,
@@ -57,9 +64,10 @@ export function createToppings(parent: THREE.Object3D, prefersReducedMotion: () 
   const animator = createAnimator();
 
   const add = (id: string, layer: number) => {
+    const style = styleFor(id);
     const mesh = buildMesh(id);
-    const baseY = PIZZA_TOP + layer * LAYER_GAP + restingOffset(mesh.geometry);
-    const placements = scatterPieces(id, mesh.count, SPREAD_RADIUS, styleFor(id).minDistance);
+    const baseY = PIZZA_TOP + layer * LAYER_GAP + restingOffset(mesh.geometry) + (style.surfaceOffset ?? 0);
+    const placements = scatterPieces(id, mesh.count, SPREAD_RADIUS, style.minDistance);
     const helper = new THREE.Object3D();
 
     const setLift = (index: number, lift: number) => {
@@ -91,7 +99,13 @@ export function createToppings(parent: THREE.Object3D, prefersReducedMotion: () 
     parent.remove(mesh);
     // Free the GPU memory used by this topping.
     mesh.geometry.dispose();
-    (mesh.material as THREE.Material).dispose();
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of new Set(materials)) {
+      if (material instanceof THREE.MeshStandardMaterial) {
+        material.map?.dispose();
+      }
+      material.dispose();
+    }
     mesh.dispose();
     onPizza.delete(id);
   };
@@ -113,8 +127,28 @@ export function createToppings(parent: THREE.Object3D, prefersReducedMotion: () 
 
 function buildMesh(id: string): THREE.InstancedMesh {
   const style = styleFor(id);
-  const color = findItem(catalog.toppings, id)?.color ?? '#999999';
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+  const item = findItem(catalog.toppings, id);
+  const texturePath = item?.texture;
+  const texture = texturePath
+    ? new THREE.TextureLoader().load(
+      assetUrl(texturePath),
+      undefined,
+      undefined,
+      (error) => console.error(`Failed to load topping texture "${texturePath}".`, error),
+    )
+    : null;
+  if (texture) {
+    texture.colorSpace = THREE.SRGBColorSpace;
+  }
+  const color = item?.color ?? '#999999';
+  const material = texture
+    ? new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: texture,
+      transparent: true,
+      roughness: 0.6,
+    })
+    : new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
   const mesh = new THREE.InstancedMesh(style.geometry(), material, style.count);
   mesh.name = `topping:${id}`;
   return mesh;

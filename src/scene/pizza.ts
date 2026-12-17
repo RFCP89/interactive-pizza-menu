@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { assetUrl } from '../data/asset-url';
 import { catalog, findItem, type CatalogItem } from '../data/catalog';
 import type { Order } from '../state/order';
 
 export const PIZZA_RADIUS = 1.5;
+const CHEESE_RADIUS = PIZZA_RADIUS - 0.3;
+const CHEESE_WAVE_SIZE = 0.06;
 /** Height of the top of the cheese, where toppings will sit. */
 export const PIZZA_TOP = 0.15;
 
@@ -34,30 +37,77 @@ export function createPizza(): PizzaView {
   const sauce = new THREE.Mesh(wavyDisc(PIZZA_RADIUS - 0.2, 0.025, 9, 0.03), sauceMaterial);
   sauce.position.y = 0.1;
 
+  const cheeseSideMaterial = new THREE.MeshStandardMaterial({ roughness: 0.7 });
   const cheeseMaterial = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-  const cheese = new THREE.Mesh(wavyDisc(PIZZA_RADIUS - 0.3, 0.025, 14, 0.06), cheeseMaterial);
+  const cheese = new THREE.Mesh(
+    wavyDisc(CHEESE_RADIUS, 0.025, 14, CHEESE_WAVE_SIZE),
+    [cheeseMaterial, cheeseSideMaterial],
+  );
   cheese.position.y = 0.125;
 
   group.add(plate, base, crust, sauce, cheese);
+  let cheeseTexturePath: string | undefined;
 
   return {
     group,
     update(order) {
       applyLook(doughMaterial, findItem(catalog.doughs, order.doughId));
       applyLook(sauceMaterial, findItem(catalog.sauces, order.sauceId));
-      applyLook(cheeseMaterial, findItem(catalog.cheeses, order.cheeseId));
+      cheeseTexturePath = applyCheeseLook(
+        cheeseSideMaterial,
+        cheeseMaterial,
+        findItem(catalog.cheeses, order.cheeseId),
+        cheeseTexturePath,
+      );
     },
   };
 }
 
-/**
- * Makes a material look like a catalog item. For now that is just its colour;
- * this is the one place to change when items get a PNG texture.
- */
+/** Applies a catalog colour to a material without a texture. */
 function applyLook(material: THREE.MeshStandardMaterial, item: CatalogItem | undefined): void {
   if (item) {
     material.color.set(item.color);
   }
+}
+
+function applyCheeseLook(
+  sideMaterial: THREE.MeshStandardMaterial,
+  topMaterial: THREE.MeshStandardMaterial,
+  item: CatalogItem | undefined,
+  currentTexturePath: string | undefined,
+): string | undefined {
+  if (!item) return currentTexturePath;
+
+  sideMaterial.color.set(item.color);
+  if (item.texture) {
+    if (item.texture !== currentTexturePath) {
+      topMaterial.map?.dispose();
+      const texture = new THREE.TextureLoader().load(
+        assetUrl(item.texture),
+        undefined,
+        undefined,
+        (error) => console.error(`Failed to load cheese texture "${item.texture}".`, error),
+      );
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const extent = CHEESE_RADIUS + CHEESE_WAVE_SIZE;
+      texture.repeat.set(1 / (2 * extent), 1 / (2 * extent));
+      texture.offset.set(0.5, 0.5);
+      topMaterial.map = texture;
+      topMaterial.needsUpdate = true;
+    }
+    topMaterial.color.set('#ffffff');
+    topMaterial.transparent = true;
+    return item.texture;
+  }
+
+  if (currentTexturePath) {
+    topMaterial.map?.dispose();
+    topMaterial.map = null;
+    topMaterial.needsUpdate = true;
+  }
+  topMaterial.color.set(item.color);
+  topMaterial.transparent = false;
+  return undefined;
 }
 
 /** A thin flat disc with a gently wavy edge, lying on the table (facing up). */
